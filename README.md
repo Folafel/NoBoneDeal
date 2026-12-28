@@ -6,15 +6,15 @@ A starter **gamemode mod** for [BONELAB Fusion](https://github.com/Lakatrazz/BON
 
 ```
 /NoBoneDeal/
-├── NoBoneDeal.sln                 # Visual Studio solution (references LabFusion)
+├── NoBoneDeal.sln                 # Visual Studio solution
+├── NoBoneDeal.csproj              # .NET 6 class library (MelonLoader mod)
+├── module.json                    # Mod manifest (optional, used by some mod managers)
 ├── README.md
 ├── .gitignore
-└── NoBoneDeal/
-    ├── NoBoneDeal.csproj          # .NET 6 class library (MelonLoader mod)
-    ├── module.json                # Mod manifest (optional, used by some mod managers)
+├── Properties/
+│   └── AssemblyInfo.cs
+└── src/
     ├── Mod.cs                     # MelonMod entry point; registers gamemodes
-    ├── Properties/
-    │   └── AssemblyInfo.cs
     └── Gamemodes/
         └── NoBoneDeal.cs          # Example Gamemode subclass
 ```
@@ -47,29 +47,36 @@ See `LabFusion\src\SDK\Gamemodes\Gamemode.cs` and the built-in gamemodes under
    (the folder that contains `MelonLoader/`), e.g.:
 
    ```powershell
-   setx BONELAB_DIR "C:\Program Files (x86)\Steam\steamapps\common\BONELAB"
+   setx BONELAB_DIR "G:\SteamLibrary\steamapps\common\BONELAB"
    ```
 
    Then restart your terminal / Visual Studio so the variable takes effect.
 
    The project references the same Il2Cpp/Unity assemblies that LabFusion uses,
-   resolved from `$(BONELAB_DIR)\MelonLoader\`.
+   resolved from `$(BONELAB_DIR)\MelonLoader\`. A default value is set in the
+   project file; override with `-p:BONELAB_DIR="..."` if needed.
 
 ## Building
 
-Open `NoBoneDeal.sln` in Visual Studio (or run from the command line):
+### Step 1: Build LabFusion (required dependency)
+LabFusion must be built first so `LabFusion.dll` is available:
+
+```powershell
+dotnet build ..\BONELAB-Fusion\LabFusion\LabFusion.csproj -c Release -p:BONELAB_DIR="G:\SteamLibrary\steamapps\common\BONELAB"
+```
+
+### Step 2: Build NoBoneDeal
 
 ```powershell
 # From D:\BonelabModding\NoBoneDeal
-dotnet build NoBoneDeal.sln -c Release
+dotnet build NoBoneDeal.csproj -c Release
 ```
 
-The built `NoBoneDeal.dll` will be in `NoBoneDeal\bin\Release\net6.0\`.
+The built `NoBoneDeal.dll` will be in `bin\Release\net6.0\`.
 
 ## Installing the mod
 
-Copy the built `NoBoneDeal.dll` (and its `NoBoneDeal.pdb` if desired) into your
-BONELAB MelonLoader mods folder:
+Copy the built `NoBoneDeal.dll` into your BONELAB MelonLoader mods folder:
 
 ```
 <BONELAB_DIR>\MelonLoader\Mods\NoBoneDeal.dll
