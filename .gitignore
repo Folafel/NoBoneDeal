@@ -1,0 +1,22 @@
+# Build output
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userprefs
+*.DotSettings.user
+*.csproj.user
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ReSharper / Rider
+.idea/
+*.iml
+
+# Logs
+*.log
