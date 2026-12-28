@@ -30,6 +30,12 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup>
+    <Reference Include="BoneLib">
+      <HintPath>$(BONELAB_DIR)\Mods\BoneLib.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
   <!-- Auto-copy compiled DLL to BONELAB MelonLoader Mods folder after build -->
   <Target Name="CopyToModsFolder" AfterTargets="PostBuildEvent" Condition="'$(BONELAB_DIR)' != ''">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BONELAB_DIR)\Mods" />

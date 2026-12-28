@@ -7,7 +7,7 @@ using MelonLoader;
 // Register this assembly as a MelonLoader mod.
 // MelonGame tells MelonLoader this mod is for BONELAB by Stress Level Zero.
 // Note: the type is fully qualified because this attribute lives outside the namespace.
-[assembly: MelonInfo(typeof(NoBoneDeal.NoBoneDealMod), "NoBoneDeal", "1.0.0", "YourName", "https://github.com/yourname/NoBoneDeal")]
+[assembly: MelonInfo(typeof(NoBoneDeal.NoBoneDealMod), "NoBoneDeal", "0.0.1", "R5dir", "https://github.com/yourname/NoBoneDeal")]
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
 namespace NoBoneDeal;
@@ -20,9 +20,9 @@ namespace NoBoneDeal;
 public class NoBoneDealMod : MelonMod
 {
     public const string ModName = "NoBoneDeal";
-    public const string ModAuthor = "YourName";
+    public const string ModAuthor = "R5dir";
 
-    public static readonly Version Version = new(1, 0, 0);
+    public static readonly Version Version = new(0, 0, 1);
 
     public static NoBoneDealMod Instance { get; private set; } = null!;
     public static Assembly ModAssembly { get; private set; } = null!;
