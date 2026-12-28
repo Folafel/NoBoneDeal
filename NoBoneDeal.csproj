@@ -30,6 +30,13 @@
     </Reference>
   </ItemGroup>
 
+  <!-- Auto-copy compiled DLL to BONELAB MelonLoader Mods folder after build -->
+  <Target Name="CopyToModsFolder" AfterTargets="PostBuildEvent" Condition="'$(BONELAB_DIR)' != ''">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BONELAB_DIR)\Mods" />
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(BONELAB_DIR)\Mods" Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+    <Message Text="Copied $(TargetFileName) to $(BONELAB_DIR)\Mods" Importance="high" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="LavaGang.MelonLoader" Version="0.6.4" />
   </ItemGroup>
