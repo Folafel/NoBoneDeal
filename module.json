@@ -1,9 +1,9 @@
 {
   "id": "NoBoneDeal",
   "name": "NoBoneDeal",
-  "author": "YourName",
-  "version": "1.0.0",
-  "description": "A starter gamemode mod for BONELAB Fusion.",
+  "author": "R5dir",
+  "version": "0.0.1",
+  "description": "No Big Deal in Bonelab",
   "game": "BONELAB",
   "gameDeveloper": "Stress Level Zero",
   "main": "NoBoneDeal.dll",
