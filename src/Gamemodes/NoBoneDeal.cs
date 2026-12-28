@@ -10,6 +10,13 @@ using LabFusion.SDK.Triggers;
 using LabFusion.Utilities;
 using LabFusion.UI.Popups;
 
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+
+using MelonLoader;
+
 using UnityEngine;
 
 namespace NoBoneDeal.Gamemodes;
@@ -32,6 +39,14 @@ public class NoBoneDeal : Gamemode
     public override string Description => "My try at porting 'No Big Deal' from roblox to Bonelab";
     public override Texture Logo => null;
 
+    // Config file path: <BONELAB>\UserData\NoBoneDealSpawns.json
+    private static readonly string SpawnConfig = Path.Combine(MelonEnvironment.UserDataDirectory, "NoBoneDeal/Spawns.json");
+    public override void OnEarlyInitializeMelon()
+    {
+        base.OnEarlyInitializeMelon();
+        LoadSpawnConfig();
+    }
+
     // --- Team barcodes — must match between Team objects and GamemodeMarkers ----------------
     private static readonly BoneTagReference RenettiTag = new("NoBoneDeal.Team.Renetti");
     private static readonly BoneTagReference HalfwelTag = new("NoBoneDeal.Team.Halfwel");
@@ -44,6 +59,8 @@ public class NoBoneDeal : Gamemode
     private readonly Team _HalfwelTeam = new("Halfwel");
     private readonly Team _BergmannTeam = new("Bergmann");
 
+    // Stores spawn positions per team barcode
+    private readonly Dictionary<string, List<Vector3>> _teamSpawnPoints = new();
 
     // --- Gamemode behaviour flags -------------------------------------------
 
@@ -59,13 +76,72 @@ public class NoBoneDeal : Gamemode
 
         var teamSettings = new GroupElementData("Teams");
 
+        // --- Existing auto-assign toggle ---
         var autoAssign = new BoolElementData()
         {
             Title = "Auto-Assign Teams",
             Value = true,
-            OnValueChanged = (v) => { /* stored if you want */ },
         };
         teamSettings.AddElement(autoAssign);
+
+        // --- NEW: Spawnpoint setting buttons ---
+        var setRed = new FunctionElementData()
+        {
+            Title = "Set Renetti Spawn Here",
+            OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Renetti"),
+        };
+        teamSettings.AddElement(setRenetti);
+
+        var setBlue = new FunctionElementData()
+        {
+            Title = "Set Halfwell Spawn Here",
+            OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Halfwel"),
+        };
+        teamSettings.AddElement(setHalfwel);
+
+        var setGreen = new FunctionElementData()
+        {
+            Title = "Set Bergmann Spawn Here",
+            OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Bergmann"),
+        };
+        teamSettings.AddElement(setBergmann);
+
+        var reloadConfig = new FunctionElementData()
+        {
+            Title = "Reload Spawn Config",
+            OnPressed = () =>
+            {
+                LoadSpawnConfig();
+                Notifier.Send(new Notification()
+                {
+                    Title = "Config Reloaded",
+                    Message = "Spawn positions reloaded from config file.",
+                    Type = NotificationType.INFORMATION,
+                    ShowPopup = true,
+                    PopupLength = 2f,
+                });
+            },
+        };
+        teamSettings.AddElement(reloadConfig);
+
+        var clearSpawns = new FunctionElementData()
+        {
+            Title = "Clear All Spawns",
+            OnPressed = () =>
+            {
+                _teamSpawnPoints.Clear();
+                SaveSpawnConfig();
+                Notifier.Send(new Notification()
+                {
+                    Title = "Spawns Cleared",
+                    Message = "All custom spawnpoints removed and saved to config.",
+                    Type = NotificationType.INFORMATION,
+                    ShowPopup = true,
+                    PopupLength = 2f,
+                });
+            },
+        };
+        teamSettings.AddElement(clearSpawns);
 
         group.AddElement(teamSettings);
         return group;
@@ -108,7 +184,6 @@ public class NoBoneDeal : Gamemode
     public override void OnGamemodeStarted()
     {
         base.OnGamemodeStarted();
-
         if (NetworkInfo.IsHost)
         {
             _teamManager.AssignToRandomTeams(); // Assign every player to a random team
@@ -127,7 +202,6 @@ public class NoBoneDeal : Gamemode
     public override void OnGamemodeStopped()
     {
         base.OnGamemodeStopped();
-
         if (NetworkInfo.IsHost)
         {
             _teamManager.UnassignAllPlayers();
@@ -143,12 +217,14 @@ public class NoBoneDeal : Gamemode
         }
 
         GamemodeHelper.ResetSpawnPoints(); // Clear any custom spawnpoints
+        DestroyMarkersForTeam(RenettiTag);
+        DestroyMarkersForTeam(HalfwelTag);
+        DestroyMarkersForTeam(BergmannTag);
     }
 
     public override void OnGamemodeReady() // Called when the gamemode is ready to start
     {
-        base.OnLevelReady();
-        SpawnAllPlayersAtTeamSpawnpoints(); // Spawn every player at their team's spawnpoint after the level loads
+        
     }
 
     public override void OnGamemodeUnready()
@@ -163,7 +239,23 @@ public class NoBoneDeal : Gamemode
 
     public override void OnLevelReady()
     {
-        // Called after the gamemode starts when the level has loaded.
+        base.OnLevelReady();
+
+        // Only the host needs to create markers; host will teleport everyone
+        if (!NetworkInfo.IsHost)
+            return;
+
+        // Turn saved positions into GamemodeMarkers tagged with their team
+        foreach (var KeyValuePair in _teamSpawnPoints)
+        {
+            if (KeyValuePair.Value.Count > 0)
+            {
+                GamemodeHelper.CreateMarkers(KeyValuePair.Value.ToArray(), KeyValuePair.Key);
+            }
+        }
+
+        // Spawn every player at their team's spawnpoint
+        SpawnAllPlayersAtTeamSpawnpoints();
     }
 
     protected override void OnPlayerJoined(PlayerID playerId)
@@ -171,11 +263,20 @@ public class NoBoneDeal : Gamemode
         // Called when a player joins while the gamemode is running.
     }
 
-    protected override void OnPlayerLeft(PlayerID playerId)
+    protected override void OnPlayerLeft(PlayerID playerId) // Called when a player leaves while the gamemode is running.
     {
-        // Called when a player leaves while the gamemode is running.
+        
     }
 
+    private void DestroyMarkersForTeam(BoneTagReference tag)
+    {
+        var markers = GamemodeMarker.FilterMarkers(tag).ToList(); // copy to avoid modifying during iteration
+        foreach (var marker in markers)
+        {
+            UnityEngine.Object.Destroy(marker.gameObject);
+        }
+    }
+    
     private void OnPlayerAssignedToTeam(PlayerID player, Team team) // Called whenever a player is assigned to a team (including late joiners)
     {
         if (player.IsMe) // Only spawn the local player immediately; others will be handled by host
@@ -219,6 +320,53 @@ public class NoBoneDeal : Gamemode
         }
     }
 
+    /// <summary>
+    /// Saves the local player's current feet position as a spawnpoint for a team.
+    /// </summary>
+    private void SetSpawnPointForTeam(string teamBarcode)
+    {
+        if (!RigData.HasPlayer)
+        {
+            Notifier.Send(new Notification()
+            {
+                Title = "No Rig",
+                Message = "Player rig not found. Are you in the main scene?",
+                Type = NotificationType.ERROR,
+                ShowPopup = true,
+                PopupLength = 3f,
+            });
+            return;
+        }
+
+        // Get current player position (feet)
+        var position = RigData.Refs.RigManager.physicsRig.feet.transform.position;
+
+        if (!_teamSpawnPoints.ContainsKey(teamBarcode))
+            _teamSpawnPoints[teamBarcode] = new List<Vector3>();
+
+        _teamSpawnPoints[teamBarcode].Add(position);
+        SaveSpawnConfig();
+
+        Notifier.Send(new Notification()
+        {
+            Title = "Spawn Set",
+            Message = $"Added {teamBarcode} spawn ({_teamSpawnPoints[teamBarcode].Count} total).",
+            Type = NotificationType.INFORMATION,
+            ShowPopup = true,
+            PopupLength = 2f,
+        });
+    }
+    
+    private void SpawnAllPlayersAtTeamSpawnpoints()
+    {
+        if (!NetworkInfo.IsHost) return;
+
+        foreach (var player in PlayerIDManager.PlayerIDs)
+        {
+            SpawnPlayerAtTeamSpawnpoint(player);
+        }
+    }
+
     private void SpawnPlayerAtTeamSpawnpoint(PlayerID player) // Teleports a player to a random spawnpoint for their team.
     {
         var team = _teamManager.GetPlayerTeam(player);
@@ -226,45 +374,25 @@ public class NoBoneDeal : Gamemode
 
         BoneTagReference tag = team switch
         {
-            var t when t == _redTeam => RedTeamTag,
-            var t when t == _blueTeam => BlueTeamTag,
-            var t when t == _greenTeam => GreenTeamTag,
+            _RenettiTeam => RenettiTag,
+            _HalfwelTeam => HalfwelTag,
+            _BergmannTeam => BergmannTag,
             _ => default,
         };
 
         var markers = GamemodeMarker.FilterMarkers(tag);
-        if (markers.Count == 0) // No markers for this team — fall back to checkpoint
-        {
-            if (player.IsMe)
-            {
-                LocalPlayer.TeleportToCheckpoint();
-            }
-            return;
-        }
+        if (markers.Count == 0) return;
 
-        // Pick a random marker from this team's spawnpoints
         var marker = markers.GetRandom();
         var position = marker.transform.position;
 
         if (player.IsMe)
         {
-            // Teleport local player
             LocalPlayer.TeleportToPosition(position, Vector3.forward);
         }
-        else if (NetworkPlayerManager.TryGetPlayer(player, out var networkPlayer) && networkPlayer.HasRig)
+        else if (NetworkInfo.IsHost && NetworkPlayerManager.TryGetPlayer(player, out var networkPlayer) && networkPlayer.HasRig)
         {
-            // Teleport remote player (host only)
             networkPlayer.RigRefs.RigManager.TeleportToPosition(position, Vector3.forward, true);
-        }
-    }
-
-    private void SpawnAllPlayersAtTeamSpawnpoints() // Host-only: spawns every player at their team's spawnpoint
-    {
-        if (!NetworkInfo.IsHost) return;
-
-        foreach (var player in PlayerIDManager.PlayerIDs)
-        {
-            SpawnPlayerAtTeamSpawnpoint(player);
         }
     }
 
@@ -284,5 +412,72 @@ public class NoBoneDeal : Gamemode
     protected override void OnLateUpdate()
     {
         
+    }
+
+    // --- Config persistence ---
+    private void LoadSpawnConfig()
+    {
+        _teamSpawnPoints.Clear();
+
+        try
+        {
+            if (!File.Exists(ConfigPath))
+            {
+                MelonLoader.MelonLogger.Msg("No spawn config found, starting fresh.");
+                return;
+            }
+
+            var json = File.ReadAllText(ConfigPath);
+            var data = JsonSerializer.Deserialize<Dictionary<string, List<float[]>>>(json);
+
+            if (data == null) return;
+
+            foreach (var kvp in data)
+            {
+                var positions = new List<Vector3>();
+                foreach (var arr in kvp.Value)
+                {
+                    if (arr.Length >= 3)
+                        positions.Add(new Vector3(arr[0], arr[1], arr[2]));
+                }
+
+                if (positions.Count > 0)
+                    _teamSpawnPoints[kvp.Key] = positions;
+            }
+
+            MelonLoader.MelonLogger.Msg($"Loaded spawn config from {ConfigPath}");
+        }
+        catch (Exception e)
+        {
+            MelonLoader.MelonLogger.Warning($"Failed to load spawn config: {e.Message}");
+        }
+    }
+
+    private void SaveSpawnConfig()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(ConfigPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+
+            var data = new Dictionary<string, List<float[]>>();
+            foreach (var kvp in _teamSpawnPoints)
+            {
+                var arrs = new List<float[]>();
+                foreach (var pos in kvp.Value)
+                    arrs.Add(new float[] { pos.x, pos.y, pos.z });
+                data[kvp.Key] = arrs;
+            }
+
+            var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(ConfigPath, json);
+
+            MelonLoader.MelonLogger.Msg($"Saved spawn config to {ConfigPath}");
+        }
+        catch (Exception e)
+        {
+            MelonLoader.MelonLogger.Warning($"Failed to save spawn config: {e.Message}");
+        }
     }
 }
