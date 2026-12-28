@@ -24,12 +24,11 @@ public class NoBoneDeal : Gamemode
 {
     public override string Title => "No Bone Deal";
 
-    public override string Author => "YourName";
+    public override string Author => "R5dir";
 
     public override string Description =>
-        "A starter gamemode template. " +
-        "Players earn bits over time while the gamemode is running. " +
-        "Use this as a base for your own Fusion gamemode.";
+        "My try at porting 'No Big Deal' from roblox" +
+        "To Bonelab";
 
     /// <summary>
     /// A simple square logo shown in the gamemode menu. Return null for none.

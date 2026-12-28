@@ -1,20 +1,21 @@
 using System.Reflection;
 
 using LabFusion.SDK.Gamemodes;
-using LabFusion.SDK.Modules.Module;
 
 using MelonLoader;
 
 // Register this assembly as a MelonLoader mod.
 // MelonGame tells MelonLoader this mod is for BONELAB by Stress Level Zero.
-[assembly: MelonInfo(typeof(NoBoneDealMod), "NoBoneDeal", "0.0.1", "R5dir", "https://github.com/yourname/NoBoneDeal")]
+// Note: the type is fully qualified because this attribute lives outside the namespace.
+[assembly: MelonInfo(typeof(NoBoneDeal.NoBoneDealMod), "NoBoneDeal", "1.0.0", "YourName", "https://github.com/yourname/NoBoneDeal")]
 [assembly: MelonGame("Stress Level Zero", "BONELAB")]
 
 namespace NoBoneDeal;
 
 /// <summary>
 /// Entry point for the NoBoneDeal mod.
-/// Registers any Gamemode classes defined in this assembly with Fusion.
+/// Registers any Gamemode classes defined in this assembly with Fusion so they
+/// appear in the gamemode menu.
 /// </summary>
 public class NoBoneDealMod : MelonMod
 {
