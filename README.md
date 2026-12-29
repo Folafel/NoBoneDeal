@@ -139,12 +139,20 @@ You can edit this file by hand; use **Reload Spawn Config** or restart the game 
 
 Lifecycle hooks used:
 
-- **`OnGamemodeRegistered`** – loads `Spawns.json`, registers the `TeamManager` with this gamemode, adds the three teams, and subscribes to team-change events.
-- **`OnGamemodeStarted`** (host only) – assigns every player to a random team and shows a *"Start DEALING!"* popup.
+- **`OnGamemodeRegistered`** – loads `Spawns.json`, registers the `TeamManager` with this gamemode, adds the three teams, and subscribes to team-change and `NetworkPlayer.OnNetworkRigCreated` events.
+- **`OnGamemodeStarted`** (host only) – when **Auto-Assign Teams** is enabled, unassigns all players and assigns them evenly at random across the three teams; shows a *"Start DEALING!"* popup.
 - **`OnGamemodeStopped`** (host) – unassigns all players and shows *"No more deals"*; then resets spawn point overrides and destroys the team markers created for the round.
 - **`OnLevelReady`** (host only) – for each team with saved positions, calls `GamemodeHelper.CreateMarkers(...)` to spawn `GamemodeMarker` objects tagged with the team barcode, then teleports every player to a random marker belonging to their team.
-- **`OnPlayerAssignedToTeam`** – when the local player is assigned to a team, immediately teleports them to that team's spawn point.
+- **`OnPlayerJoined`** (host only) – when a player joins mid-game and **Auto-Assign Teams** is enabled, assigns them to the team with the fewest players via `TeamManager.AssignToSmallestTeam`.
+- **`OnNetworkRigCreated`** (host only) – once a remote player's rig exists, teleports them to their team's spawn point (late joiners' rigs don't exist yet at join time).
+- **`OnPlayerAssignedToTeam`** – teleports the local player when assigned; the host also teleports remote players when their team is assigned.
 - **`CheckReadyConditions`** – the gamemode can start once at least one player is present.
+
+### Team assignment
+
+- **Auto-Assign Teams** (in the **Teams** settings group) controls whether teams are assigned automatically. Only the host's setting matters, since team changes are host-authoritative.
+- On start, players are shuffled and dealt round-robin across the three teams, so team sizes stay as even as possible.
+- Late joiners are assigned to the least-populated team; when the toggle is off they stay unassigned until the host assigns them.
 
 ### Spawning
 
@@ -154,7 +162,7 @@ Lifecycle hooks used:
 - Maps the team to its `BoneTagReference` barcode and gets matching markers with `GamemodeMarker.FilterMarkers(tag)`.
 - Picks a random marker.
 - Teleports the local player with `LocalPlayer.TeleportToPosition(position, Vector3.forward)`.
-- On the host, teleports remote players through `networkPlayer.RigRefs.RigManager.TeleportToPosition(position, Vector3.forward, true)` when the player has a rig.
+- On the host, teleports remote players by sending `PlayerSender.SendPlayerTeleport(player.SmallID, position)`, which makes the target client teleport its own rig.
 
 ### Manual team assignment
 
@@ -162,7 +170,6 @@ Lifecycle hooks used:
 
 ## Known limitations / ideas
 
-- The **Auto-Assign Teams** toggle in the settings menu is currently not wired to any behavior; teams are always assigned randomly on start.
 - Spawn points are plain world-space coordinates and therefore only make sense for the level where they were recorded.
 - Markers are created by the host only; non-host clients rely on the host to teleport them (their own `OnPlayerAssignedToTeam` call finds no local markers).
 - Manual team assignment is code-only; there is no in-game team picker.

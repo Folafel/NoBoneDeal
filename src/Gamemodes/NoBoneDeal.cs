@@ -5,6 +5,7 @@ using LabFusion.Menu.Data;
 using LabFusion.Marrow.Integration; // GamemodeMarker, BoneTagReference
 using LabFusion.Network;
 using LabFusion.Player;
+using LabFusion.Senders;
 using LabFusion.SDK.Gamemodes;
 using LabFusion.SDK.Points;
 using LabFusion.SDK.Triggers;
@@ -15,6 +16,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using Il2CppSLZ.Marrow;
 using Il2CppSLZ.Marrow.Warehouse;
 
 using MelonLoader;
@@ -35,14 +37,14 @@ namespace NoBoneDeal.Gamemodes;
 /// </summary>
 public class NoBoneDeal : Gamemode
 {
-    public override string Title => "No Bone Deal";
+    public override string Title => "NoBoneDeal";
 
     public override string Author => "R5dir";
 
     public override string Description => "My try at porting 'No Big Deal' from roblox to Bonelab";
     public override Texture Logo => null;
 
-    // Config file path: <BONELAB>\UserData\NoBoneDealSpawns.json
+    // Config file path: <BONELAB>\UserData\NoBoneDeal\Spawns.json
     private static readonly string SpawnConfig = Path.Combine(MelonEnvironment.UserDataDirectory, "NoBoneDeal/Spawns.json");
     
     // --- Team barcodes — must match between Team objects and GamemodeMarkers ----------------
@@ -52,6 +54,7 @@ public class NoBoneDeal : Gamemode
 
     private readonly TeamManager _teamManager = new();
     public TeamManager TeamManager => _teamManager;
+    private bool _autoAssignTeams = true;
 
     private readonly Team _RenettiTeam = new("Renetti");
     private readonly Team _HalfwelTeam = new("Halfwel");
@@ -78,7 +81,8 @@ public class NoBoneDeal : Gamemode
         var autoAssign = new BoolElementData()
         {
             Title = "Auto-Assign Teams",
-            Value = true,
+            Value = _autoAssignTeams,
+            OnValueChanged = enabled => _autoAssignTeams = enabled,
         };
         teamSettings.AddElement(autoAssign);
 
@@ -162,12 +166,15 @@ public class NoBoneDeal : Gamemode
         // Listen for team changes so we can respawn players
         _teamManager.OnAssignedToTeam += OnPlayerAssignedToTeam;
         _teamManager.OnRemovedFromTeam += OnPlayerRemovedFromTeam;
+        
+        NetworkPlayer.OnNetworkRigCreated += OnNetworkRigCreated;
     }
 
     public override void OnGamemodeUnregistered() // Unhook any events registered in OnGamemodeRegistered.
     {
         _teamManager.OnAssignedToTeam -= OnPlayerAssignedToTeam;
         _teamManager.OnRemovedFromTeam -= OnPlayerRemovedFromTeam;
+        NetworkPlayer.OnNetworkRigCreated -= OnNetworkRigCreated;
         _teamManager.Unregister();
     }
 
@@ -184,10 +191,14 @@ public class NoBoneDeal : Gamemode
     public override void OnGamemodeStarted()
     {
         base.OnGamemodeStarted();
+        if (NetworkInfo.IsHost && _autoAssignTeams)
+        {
+            _teamManager.UnassignAllPlayers();
+            _teamManager.AssignToRandomTeams();
+        }
+
         if (NetworkInfo.IsHost)
         {
-            _teamManager.AssignToRandomTeams(); // Assign every player to a random team
-            
             Notifier.Send(new Notification()
             {
                 ShowPopup = true,
@@ -195,7 +206,7 @@ public class NoBoneDeal : Gamemode
                 Message = "Start DEALING!",
                 PopupLength = 3f,
                 Type = NotificationType.INFORMATION,
-            });
+            });   
         }
     }
 
@@ -227,14 +238,14 @@ public class NoBoneDeal : Gamemode
         
     }
 
-    public override void OnGamemodeUnready()
+    public override void OnGamemodeUnready() // Called when the gamemode is no longer ready.
     {
-        // Called when the gamemode is no longer ready.
+        
     }
 
-    public override void OnMainSceneInitialized()
+    public override void OnMainSceneInitialized() // Called when the main scene is initialized.
     {
-        // Called when the main scene is initialized.
+        
     }
 
     public override void OnLevelReady()
@@ -257,17 +268,29 @@ public class NoBoneDeal : Gamemode
         // Spawn every player at their team's spawnpoint
         SpawnAllPlayersAtTeamSpawnpoints();
     }
-
-    protected override void OnPlayerJoined(PlayerID playerId)
+    
+    protected override void OnPlayerJoined(PlayerID player) // Called when a player joins while the gamemode is running.
     {
-        // Called when a player joins while the gamemode is running.
+        if (!NetworkInfo.IsHost || !_autoAssignTeams) return;
+
+        // OnPlayerJoined fires before the joining player's rig exists,
+        // so assign the team now and teleport later in OnNetworkRigCreated.
+        _teamManager.AssignToSmallestTeam(player);
     }
 
-    protected override void OnPlayerLeft(PlayerID playerId) // Called when a player leaves while the gamemode is running.
+    protected override void OnPlayerLeft(PlayerID player) // Called when a player leaves while the gamemode is running.
     {
         
     }
 
+    private void OnNetworkRigCreated(NetworkPlayer networkPlayer, RigManager rigManager)
+    {
+        if (!NetworkInfo.IsHost || !IsStarted) return;
+        if (_teamManager.GetPlayerTeam(networkPlayer.PlayerID) == null) return;
+
+        SpawnPlayerAtTeamSpawnpoint(networkPlayer.PlayerID);
+    }
+    
     private void DestroyMarkersForTeam(BoneTagReference tag)
     {
         var markers = GamemodeMarker.FilterMarkers(tag).ToList(); // copy to avoid modifying during iteration
@@ -279,7 +302,7 @@ public class NoBoneDeal : Gamemode
     
     private void OnPlayerAssignedToTeam(PlayerID player, Team team) // Called whenever a player is assigned to a team (including late joiners)
     {
-        if (player.IsMe) // Only spawn the local player immediately; others will be handled by host
+        if (player.IsMe || NetworkInfo.IsHost)
         {
             SpawnPlayerAtTeamSpawnpoint(player);
         }        
@@ -379,8 +402,7 @@ public class NoBoneDeal : Gamemode
             tag = HalfwelTag;
         else if (team == _BergmannTeam)
             tag = BergmannTag;
-        else
-            return;
+        else return;
 
         var markers = GamemodeMarker.FilterMarkers(tag);
         if (markers.Count == 0) return;
@@ -394,7 +416,7 @@ public class NoBoneDeal : Gamemode
         }
         else if (NetworkInfo.IsHost && NetworkPlayerManager.TryGetPlayer(player, out var networkPlayer) && networkPlayer.HasRig)
         {
-            networkPlayer.RigRefs.RigManager.TeleportToPosition(position, Vector3.forward, true);
+            PlayerSender.SendPlayerTeleport(player.SmallID, position);
         }
     }
 

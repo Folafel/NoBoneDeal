@@ -39,7 +39,7 @@ public class NoBoneDealMod : MelonMod
         // and register them with Fusion so they appear in the gamemode menu.
         GamemodeRegistration.LoadGamemodes(ModAssembly);
 
-        LoggerInstance.Msg($"[{ModName}] v{Version} initialized - gamemodes registered.");
+        LoggerInstance.Msg($"[{ModName}] v{Version} initialized - gamemode registered.");
     }
 
     public override void OnDeinitializeMelon()
