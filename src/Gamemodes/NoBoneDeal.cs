@@ -13,9 +13,12 @@ using System.Text.Json;
 using Il2CppSLZ.Marrow;
 using Il2CppSLZ.Marrow.Warehouse;
 
+using BoneLib;
+
 using MelonLoader.Utils;
 
 using UnityEngine;
+using Il2CppSLZ.Bonelab;
 
 namespace NoBoneDeal.Gamemodes;
 
@@ -46,7 +49,6 @@ public class NoBoneDeal : Gamemode
 
     // Stores spawn positions per team and project barcode
     private readonly Dictionary<string, List<Vector3>> _teamSpawnPoints = new();
-    private readonly Dictionary<string, List<Vector3>> _projectSpawnPoints = new();
 
     // --- Gamemode behaviour flags -------------------------------------------
 
@@ -93,13 +95,8 @@ public class NoBoneDeal : Gamemode
         };
         teamSettings.AddElement(setBergmann);
 
-        var setProject = new FunctionElementData()
-        {
-            Title = "Set Project Spawn Here",
-            OnPressed = () => SetSpawnPointForItem("NoBoneDeal.Item.Project"),
-        };
-        teamSettings.AddElement(setProject);
-
+        var ConfigSettings = new GroupElementData("Config");
+        
         var reloadConfig = new FunctionElementData()
         {
             Title = "Reload Spawn Config",
@@ -116,7 +113,7 @@ public class NoBoneDeal : Gamemode
                 });
             },
         };
-        teamSettings.AddElement(reloadConfig);
+        ConfigSettings.AddElement(reloadConfig);
 
         var clearSpawns = new FunctionElementData()
         {
@@ -124,7 +121,6 @@ public class NoBoneDeal : Gamemode
             OnPressed = () =>
             {
                 _teamSpawnPoints.Clear();
-                _projectSpawnPoints.Clear();
                 SaveSpawnConfig();
                 Notifier.Send(new Notification()
                 {
@@ -136,9 +132,10 @@ public class NoBoneDeal : Gamemode
                 });
             },
         };
-        teamSettings.AddElement(clearSpawns);
+        ConfigSettings.AddElement(clearSpawns);
 
         group.AddElement(teamSettings);
+        group.AddElement(ConfigSettings);
         return group;
     }
 
@@ -248,7 +245,7 @@ public class NoBoneDeal : Gamemode
         if (!NetworkInfo.IsHost)
             return;
 
-        // Turn saved positions into GamemodeMarkers tagged with their team
+        // Turn saved positions into GamemodeMarkers tagged with their team and objects
         foreach (var KeyValuePair in _teamSpawnPoints)
         {
             if (KeyValuePair.Value.Count > 0)
@@ -259,6 +256,7 @@ public class NoBoneDeal : Gamemode
 
         // Spawn every player at their team's spawnpoint
         SpawnAllPlayersAtTeamSpawnpoints();
+        SpawnProject();
     }
     
     protected override void OnPlayerJoined(PlayerID player) // Called when a player joins while the gamemode is running.
@@ -372,40 +370,26 @@ public class NoBoneDeal : Gamemode
         });
     }
 
-    private void SetSpawnPointForItem(string ItemBarcode)
+    /// <summary>
+    /// Spawns a prop/crate with the given warehouse barcode at the specified position.
+    /// </summary>
+    /// <param name="barcode">The barcode of the prop to spawn (e.g. a Stapler barcode).</param>
+    /// <param name="position">World position to spawn the prop at.</param>
+    /// <param name="rotation">Rotation of the spawned prop.</param>
+    public void SpawnPropAt(string barcode, Vector3 position, Quaternion rotation = default)
     {
-        if (!RigData.HasPlayer)
+        if (!NetworkInfo.IsHost) return; // host-only
+        
+        if (string.IsNullOrEmpty(barcode))
         {
-            Notifier.Send(new Notification()
-            {
-                Title = "No Rig",
-                Message = "Player rig not found. Are you in the main scene?",
-                Type = NotificationType.ERROR,
-                ShowPopup = true,
-                PopupLength = 3f,
-            });
-            return;
+            MelonLoader.MelonLogger.Msg($"failed to spawn prop 'barcode is null' at {position}");  
         }
 
-        // Get current player position (feet)
-        var position = RigData.Refs.RigManager.physicsRig.feet.transform.position;
+        // BoneLib handles loading the crate from the warehouse and placing it in the world.
+        HelperMethods.SpawnCrate(barcode, position, rotation);
 
-        if (!_projectSpawnPoints.ContainsKey(ItemBarcode))
-            _projectSpawnPoints[ItemBarcode] = new List<Vector3>();
-
-        _projectSpawnPoints[ItemBarcode].Add(position);
-        SaveSpawnConfig();
-
-        Notifier.Send(new Notification()
-        {
-            Title = "Spawn Set",
-            Message = $"Added {ItemBarcode} spawn ({_projectSpawnPoints[ItemBarcode].Count} total).",
-            Type = NotificationType.INFORMATION,
-            ShowPopup = true,
-            PopupLength = 2f,
-        });
+        MelonLoader.MelonLogger.Msg($"Spawned prop '{barcode}' at {position}");
     }
-    
     private void SpawnAllPlayersAtTeamSpawnpoints()
     {
         if (!NetworkInfo.IsHost) return;
@@ -446,6 +430,30 @@ public class NoBoneDeal : Gamemode
         }
     }
 
+    private void SpawnProject() //spawn project to random team
+    {
+        if(!NetworkInfo.IsHost) return;
+
+        var barcode = "minecart.NoBigDealPack.minecart.NoBigDealPack.Spawnable.Project";
+        var team = _teamManager.Teams.GetRandom();
+
+        BoneTagReference tag;
+        if (team == _RenettiTeam)
+            tag = RenettiTag;
+        else if (team == _HalfwelTeam)
+            tag = HalfwelTag;
+        else if (team == _BergmannTeam)
+            tag = BergmannTag;
+        else return;
+
+        var markers = GamemodeMarker.FilterMarkers(tag);
+        if (markers.Count == 0) return;
+
+        var marker = markers.GetRandom();
+        var position = marker.transform.position;
+        SpawnPropAt(barcode ,position);
+    }
+
     
     // --- Updates -------------------------------------------------------------
 
@@ -482,17 +490,17 @@ public class NoBoneDeal : Gamemode
 
             if (data == null) return;
 
-            foreach (var kvp in data)
+            foreach (var KeyValuePair in data)
             {
                 var positions = new List<Vector3>();
-                foreach (var arr in kvp.Value)
+                foreach (var arr in KeyValuePair.Value)
                 {
                     if (arr.Length >= 3)
                         positions.Add(new Vector3(arr[0], arr[1], arr[2]));
                 }
 
                 if (positions.Count > 0)
-                    _teamSpawnPoints[kvp.Key] = positions;
+                    _teamSpawnPoints[KeyValuePair.Key] = positions;
             }
 
             MelonLoader.MelonLogger.Msg($"Loaded spawn config from {SpawnConfig}");
@@ -512,19 +520,12 @@ public class NoBoneDeal : Gamemode
                 Directory.CreateDirectory(dir);
 
             var data = new Dictionary<string, List<float[]>>();
-            foreach (var kvp in _teamSpawnPoints)
+            foreach (var KeyValuePair in _teamSpawnPoints)
             {
                 var arrs = new List<float[]>();
-                foreach (var pos in kvp.Value)
+                foreach (var pos in KeyValuePair.Value)
                     arrs.Add(new float[] { pos.x, pos.y, pos.z });
-                data[kvp.Key] = arrs;
-            }
-            foreach (var kvp in _projectSpawnPoints)
-            {
-                var arrs = new List<float[]>();
-                foreach (var pos in kvp.Value)
-                    arrs.Add(new float[] { pos.x, pos.y, pos.z });
-                data[kvp.Key] = arrs;
+                data[KeyValuePair.Key] = arrs;
             }
 
             var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
