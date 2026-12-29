@@ -12,11 +12,11 @@ using MelonLoader;
 
 namespace NoBoneDeal;
 
-/// <summary>
-/// Entry point for the NoBoneDeal mod.
-/// Registers any Gamemode classes defined in this assembly with Fusion so they
-/// appear in the gamemode menu.
-/// </summary>
+// / <summary>
+// / Entry point for the NoBoneDeal mod.
+// / Registers any Gamemode classes defined in this assembly with Fusion so they
+// / appear in the gamemode menu.
+// / </summary>
 public class NoBoneDealMod : MelonMod
 {
     public const string ModName = "NoBoneDeal";
@@ -38,12 +38,10 @@ public class NoBoneDealMod : MelonMod
         // Scan this assembly for classes inheriting from LabFusion.SDK.Gamemodes.Gamemode
         // and register them with Fusion so they appear in the gamemode menu.
         GamemodeRegistration.LoadGamemodes(ModAssembly);
-
-        LoggerInstance.Msg($"[{ModName}] v{Version} initialized - gamemode registered.");
     }
 
     public override void OnDeinitializeMelon()
     {
-        LoggerInstance.Msg($"[{ModName}] deinitialized.");
+        
     }
 }

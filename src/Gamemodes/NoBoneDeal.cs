@@ -30,10 +30,11 @@ public class NoBoneDeal : Gamemode
 
     private static readonly string SpawnConfig = Path.Combine(MelonEnvironment.UserDataDirectory, "NoBoneDeal/Spawns.json");
     
-    // --- Team barcodes — must match between Team objects and GamemodeMarkers ----------------
+    // --- Team and project barcodes — must match between Team objects and GamemodeMarkers ----------------
     private static readonly BoneTagReference RenettiTag = new("NoBoneDeal.Team.Renetti");
     private static readonly BoneTagReference HalfwelTag = new("NoBoneDeal.Team.Halfwel");
     private static readonly BoneTagReference BergmannTag = new("NoBoneDeal.Team.Bergmann");
+    private static readonly BoneTagReference ProjectTag = new("NoBoneDeal.Item.Project");
 
     private readonly TeamManager _teamManager = new();
     public TeamManager TeamManager => _teamManager;
@@ -43,8 +44,9 @@ public class NoBoneDeal : Gamemode
     private readonly Team _HalfwelTeam = new("Halfwel");
     private readonly Team _BergmannTeam = new("Bergmann");
 
-    // Stores spawn positions per team barcode
+    // Stores spawn positions per team and project barcode
     private readonly Dictionary<string, List<Vector3>> _teamSpawnPoints = new();
+    private readonly Dictionary<string, List<Vector3>> _projectSpawnPoints = new();
 
     // --- Gamemode behaviour flags -------------------------------------------
 
@@ -91,6 +93,13 @@ public class NoBoneDeal : Gamemode
         };
         teamSettings.AddElement(setBergmann);
 
+        var setProject = new FunctionElementData()
+        {
+            Title = "Set Project Spawn Here",
+            OnPressed = () => SetSpawnPointForItem("NoBoneDeal.Item.Project"),
+        };
+        teamSettings.AddElement(setProject);
+
         var reloadConfig = new FunctionElementData()
         {
             Title = "Reload Spawn Config",
@@ -115,6 +124,7 @@ public class NoBoneDeal : Gamemode
             OnPressed = () =>
             {
                 _teamSpawnPoints.Clear();
+                _projectSpawnPoints.Clear();
                 SaveSpawnConfig();
                 Notifier.Send(new Notification()
                 {
@@ -361,6 +371,40 @@ public class NoBoneDeal : Gamemode
             PopupLength = 2f,
         });
     }
+
+    private void SetSpawnPointForItem(string ItemBarcode)
+    {
+        if (!RigData.HasPlayer)
+        {
+            Notifier.Send(new Notification()
+            {
+                Title = "No Rig",
+                Message = "Player rig not found. Are you in the main scene?",
+                Type = NotificationType.ERROR,
+                ShowPopup = true,
+                PopupLength = 3f,
+            });
+            return;
+        }
+
+        // Get current player position (feet)
+        var position = RigData.Refs.RigManager.physicsRig.feet.transform.position;
+
+        if (!_projectSpawnPoints.ContainsKey(ItemBarcode))
+            _projectSpawnPoints[ItemBarcode] = new List<Vector3>();
+
+        _projectSpawnPoints[ItemBarcode].Add(position);
+        SaveSpawnConfig();
+
+        Notifier.Send(new Notification()
+        {
+            Title = "Spawn Set",
+            Message = $"Added {ItemBarcode} spawn ({_projectSpawnPoints[ItemBarcode].Count} total).",
+            Type = NotificationType.INFORMATION,
+            ShowPopup = true,
+            PopupLength = 2f,
+        });
+    }
     
     private void SpawnAllPlayersAtTeamSpawnpoints()
     {
@@ -469,6 +513,13 @@ public class NoBoneDeal : Gamemode
 
             var data = new Dictionary<string, List<float[]>>();
             foreach (var kvp in _teamSpawnPoints)
+            {
+                var arrs = new List<float[]>();
+                foreach (var pos in kvp.Value)
+                    arrs.Add(new float[] { pos.x, pos.y, pos.z });
+                data[kvp.Key] = arrs;
+            }
+            foreach (var kvp in _projectSpawnPoints)
             {
                 var arrs = new List<float[]>();
                 foreach (var pos in kvp.Value)
