@@ -7,34 +7,18 @@ using LabFusion.Network;
 using LabFusion.Player;
 using LabFusion.Senders;
 using LabFusion.SDK.Gamemodes;
-using LabFusion.SDK.Points;
-using LabFusion.SDK.Triggers;
-using LabFusion.Utilities;
 using LabFusion.UI.Popups;
 
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Text.Json;
 using Il2CppSLZ.Marrow;
 using Il2CppSLZ.Marrow.Warehouse;
 
-using MelonLoader;
 using MelonLoader.Utils;
 
 using UnityEngine;
 
 namespace NoBoneDeal.Gamemodes;
 
-/// <summary>
-/// A starter gamemode for Bonelab Fusion.
-///
-/// Gamemodes are discovered automatically by Fusion through
-/// GamemodeRegistration.LoadGamemodes(assembly) in Mod.cs.
-///
-/// See LabFusion's built-in gamemodes (HideAndSeek, Deathmatch, etc.) for
-/// more advanced examples involving teams, triggers, music, and points.
-/// </summary>
 public class NoBoneDeal : Gamemode
 {
     public override string Title => "NoBoneDeal";
@@ -44,7 +28,6 @@ public class NoBoneDeal : Gamemode
     public override string Description => "My try at porting 'No Big Deal' from roblox to Bonelab";
     public override Texture Logo => null;
 
-    // Config file path: <BONELAB>\UserData\NoBoneDeal\Spawns.json
     private static readonly string SpawnConfig = Path.Combine(MelonEnvironment.UserDataDirectory, "NoBoneDeal/Spawns.json");
     
     // --- Team barcodes — must match between Team objects and GamemodeMarkers ----------------
@@ -154,7 +137,6 @@ public class NoBoneDeal : Gamemode
     public override void OnGamemodeRegistered() // Hook into Fusion events here (e.g. nametags, triggers).
     {
         LoadSpawnConfig();
-        
         // Register TeamManager with this gamemode (required for events/sync)
         _teamManager.Register(this);
 

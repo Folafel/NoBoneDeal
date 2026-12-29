@@ -36,7 +36,6 @@ Players are split into three teams — **Renetti**, **Halfwel**, and **Bergmann*
 NoBoneDeal/
 ├── NoBoneDeal.sln              # Visual Studio solution
 ├── NoBoneDeal.csproj           # .NET 6 class library (MelonLoader mod)
-├── module.json                 # Mod manifest
 ├── README.md
 ├── .gitignore
 └── src/
