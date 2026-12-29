@@ -1,10 +1,11 @@
+using LabFusion.Data;
 using LabFusion.Entities;
+using LabFusion.Extensions;
 using LabFusion.Menu.Data;
 using LabFusion.Marrow.Integration; // GamemodeMarker, BoneTagReference
 using LabFusion.Network;
 using LabFusion.Player;
 using LabFusion.SDK.Gamemodes;
-using LabFusion.SDK.Gamemodes.Teams; // Team, TeamManager
 using LabFusion.SDK.Points;
 using LabFusion.SDK.Triggers;
 using LabFusion.Utilities;
@@ -14,8 +15,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using Il2CppSLZ.Marrow.Warehouse;
 
 using MelonLoader;
+using MelonLoader.Utils;
 
 using UnityEngine;
 
@@ -41,16 +44,11 @@ public class NoBoneDeal : Gamemode
 
     // Config file path: <BONELAB>\UserData\NoBoneDealSpawns.json
     private static readonly string SpawnConfig = Path.Combine(MelonEnvironment.UserDataDirectory, "NoBoneDeal/Spawns.json");
-    public override void OnEarlyInitializeMelon()
-    {
-        base.OnEarlyInitializeMelon();
-        LoadSpawnConfig();
-    }
-
+    
     // --- Team barcodes — must match between Team objects and GamemodeMarkers ----------------
     private static readonly BoneTagReference RenettiTag = new("NoBoneDeal.Team.Renetti");
     private static readonly BoneTagReference HalfwelTag = new("NoBoneDeal.Team.Halfwel");
-    private static readonly BoneTagReference  BergmannTag = new("NoBoneDeal.Team.Bergmann");
+    private static readonly BoneTagReference BergmannTag = new("NoBoneDeal.Team.Bergmann");
 
     private readonly TeamManager _teamManager = new();
     public TeamManager TeamManager => _teamManager;
@@ -85,21 +83,21 @@ public class NoBoneDeal : Gamemode
         teamSettings.AddElement(autoAssign);
 
         // --- NEW: Spawnpoint setting buttons ---
-        var setRed = new FunctionElementData()
+        var setRenetti = new FunctionElementData()
         {
             Title = "Set Renetti Spawn Here",
             OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Renetti"),
         };
         teamSettings.AddElement(setRenetti);
 
-        var setBlue = new FunctionElementData()
+        var setHalfwel = new FunctionElementData()
         {
-            Title = "Set Halfwell Spawn Here",
+            Title = "Set Halfwel Spawn Here",
             OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Halfwel"),
         };
         teamSettings.AddElement(setHalfwel);
 
-        var setGreen = new FunctionElementData()
+        var setBergmann = new FunctionElementData()
         {
             Title = "Set Bergmann Spawn Here",
             OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Bergmann"),
@@ -151,6 +149,8 @@ public class NoBoneDeal : Gamemode
 
     public override void OnGamemodeRegistered() // Hook into Fusion events here (e.g. nametags, triggers).
     {
+        LoadSpawnConfig();
+        
         // Register TeamManager with this gamemode (required for events/sync)
         _teamManager.Register(this);
 
@@ -372,13 +372,15 @@ public class NoBoneDeal : Gamemode
         var team = _teamManager.GetPlayerTeam(player);
         if (team == null) return;
 
-        BoneTagReference tag = team switch
-        {
-            _RenettiTeam => RenettiTag,
-            _HalfwelTeam => HalfwelTag,
-            _BergmannTeam => BergmannTag,
-            _ => default,
-        };
+        BoneTagReference tag;
+        if (team == _RenettiTeam)
+            tag = RenettiTag;
+        else if (team == _HalfwelTeam)
+            tag = HalfwelTag;
+        else if (team == _BergmannTeam)
+            tag = BergmannTag;
+        else
+            return;
 
         var markers = GamemodeMarker.FilterMarkers(tag);
         if (markers.Count == 0) return;
@@ -421,13 +423,13 @@ public class NoBoneDeal : Gamemode
 
         try
         {
-            if (!File.Exists(ConfigPath))
+            if (!File.Exists(SpawnConfig))
             {
                 MelonLoader.MelonLogger.Msg("No spawn config found, starting fresh.");
                 return;
             }
 
-            var json = File.ReadAllText(ConfigPath);
+            var json = File.ReadAllText(SpawnConfig);
             var data = JsonSerializer.Deserialize<Dictionary<string, List<float[]>>>(json);
 
             if (data == null) return;
@@ -445,7 +447,7 @@ public class NoBoneDeal : Gamemode
                     _teamSpawnPoints[kvp.Key] = positions;
             }
 
-            MelonLoader.MelonLogger.Msg($"Loaded spawn config from {ConfigPath}");
+            MelonLoader.MelonLogger.Msg($"Loaded spawn config from {SpawnConfig}");
         }
         catch (Exception e)
         {
@@ -457,7 +459,7 @@ public class NoBoneDeal : Gamemode
     {
         try
         {
-            var dir = Path.GetDirectoryName(ConfigPath);
+            var dir = Path.GetDirectoryName(SpawnConfig);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
@@ -471,9 +473,9 @@ public class NoBoneDeal : Gamemode
             }
 
             var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(ConfigPath, json);
+            File.WriteAllText(SpawnConfig, json);
 
-            MelonLoader.MelonLogger.Msg($"Saved spawn config to {ConfigPath}");
+            MelonLoader.MelonLogger.Msg($"Saved spawn config to {SpawnConfig}");
         }
         catch (Exception e)
         {
