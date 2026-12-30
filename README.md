@@ -13,6 +13,7 @@ Players are split into three teams — **Renetti**, **Halfwel**, and **Bergmann*
 - Negotiation: buy gear in the Store and plan while PvP is disabled; Day: PvP enabled with the round mission active
 - Friday is always a **Dead Drop** round; the Day timer accelerates when 60% of living players are in their own HQ after 08:00 remaining, and the round ends early if the last living company is back in its own HQ
 - Local points wallet: unspent points carry over between days, purchased gear is cleared at the end of each day
+- Automatic team avatars: Renetti, Halfwel, and Bergmann use their company avatar; spectators and dead players use the Alamont avatar until they revive (your own avatar is restored when the gamemode stops)
 - In-game settings menu to record, reload, and clear team spawn points and the Dead Drop location
 - Spawn points saved to `UserData/NoBoneDeal/Spawns.json`, so they survive restarts
 - Each team spawns at a random saved point for its team

@@ -45,6 +45,12 @@ public class NoBoneDealGamemode : Gamemode
     private const string BergmannKey = "NoBoneDeal.Team.Bergmann";
     private const string DeadDropKey = "NoBoneDeal.DeadDrop";
 
+    // --- No Big Deal avatar crate barcodes (from minecart.NoBigDealPack) -----
+    private const string RenettiAvatar = "minecart.NoBigDealPack.Avatar.Renetti";
+    private const string HalfwelAvatar = "minecart.NoBigDealPack.Avatar.Halfwell";
+    private const string BergmannAvatar = "minecart.NoBigDealPack.Avatar.Bergmann";
+    private const string SpectatorAvatar = "minecart.NoBigDealPack.Avatar.Alamont";
+
     public const string SpectateRequest = "Spectate";
 
     private static readonly BoneTagReference RenettiTag = new(RenettiKey);
@@ -96,6 +102,7 @@ public class NoBoneDealGamemode : Gamemode
     private float _phaseEndsAt;      // real-time deadline; local HUD can use GetSecondsRemaining()
     private float _timerSpeed = 1f;  // 1 normally, DayAccelerationMultiplier while accelerated
     private bool _stopRequested;
+    private string _appliedAvatarOverride;
 
     // Host-only match bookkeeping.
     private readonly Dictionary<string, int> _roundWins = new();
@@ -247,6 +254,8 @@ public class NoBoneDealGamemode : Gamemode
         if (Instance == this)
             Instance = null;
 
+        ClearLocalAvatarOverride();
+
         _teamManager.OnAssignedToTeam -= OnPlayerAssignedToTeam;
         _teamManager.OnRemovedFromTeam -= OnPlayerRemovedFromTeam;
         NetworkPlayer.OnNetworkRigCreated -= OnNetworkRigCreated;
@@ -280,6 +289,7 @@ public class NoBoneDealGamemode : Gamemode
         _dayAccelerated = false;
         _dayStartedTeamCount = 0;
 
+        LocalControls.LockedMovement = false;
         LocalControls.DisableSlowMo = true;
 
         if (!NetworkInfo.IsHost) return;
@@ -308,6 +318,8 @@ public class NoBoneDealGamemode : Gamemode
 
         LocalControls.LockedMovement = false;
         LocalControls.DisableSlowMo = false;
+
+        ClearLocalAvatarOverride();
 
         _stopRequested = false;
         _roundState = null;
@@ -580,6 +592,10 @@ public class NoBoneDealGamemode : Gamemode
     protected override void OnUpdate()
     {
         base.OnUpdate();
+
+        // Runs on every client: keeps the local avatar in sync with the
+        // player's company, spectator state, and alive/dead state.
+        UpdateLocalAvatar();
 
         if (!IsStarted || !NetworkInfo.IsHost || _roundState == null)
             return;
@@ -970,9 +986,9 @@ public class NoBoneDealGamemode : Gamemode
 
     private void OnRoundPhaseChanged(RoundSnapshot previous, RoundSnapshot current)
     {
-        // Movement is locked while players are choosing teams / in HQ / transitioning.
-        // During the Day phase they are free to leave.
-        LocalControls.LockedMovement = current.Phase != RoundPhase.Day;
+        // Movement is left free in every phase so players can walk around their
+        // HQ and plan during Intermission / Negotiation; only PvP is restricted.
+        LocalControls.LockedMovement = false;
 
         // Purchased gear only lasts for the current day.
         if (current.Phase == RoundPhase.Intermission
@@ -988,6 +1004,7 @@ public class NoBoneDealGamemode : Gamemode
         {
             case RoundPhase.Intermission:
                 ReviveLocalPlayerIfDead();
+                UpdateLocalAvatar();
                 SendLocalNotification(
                     $"{dayName} — Intermission (1:00)",
                     "Choose your company in the No Bone Deal > Team menu (max 5 each), or spectate.");
@@ -995,6 +1012,7 @@ public class NoBoneDealGamemode : Gamemode
 
             case RoundPhase.Negotiation:
                 ReviveLocalPlayerIfDead();
+                UpdateLocalAvatar();
                 SendLocalNotification(
                     $"{dayName} — Negotiation (2:30)",
                     "Buy gear in the Store and plan with your company. PvP is disabled.");
@@ -1002,6 +1020,7 @@ public class NoBoneDealGamemode : Gamemode
 
             case RoundPhase.Day:
                 ReviveLocalPlayerIfDead();
+                UpdateLocalAvatar();
                 SendLocalNotification(
                     $"{dayName} — Day (10:00)",
                     $"{current.Mission} PvP is now enabled!");
@@ -1110,6 +1129,59 @@ public class NoBoneDealGamemode : Gamemode
         if (!RigData.HasPlayer) return false;
         var health = RigData.Refs.Health;
         return health != null && health.alive;
+    }
+
+    // --- Team avatars --------------------------------------------------------
+
+    private static string GetTeamAvatarBarcode(Team team)
+    {
+        if (team == null) return null;
+
+        return team.TeamName switch
+        {
+            "Renetti" => RenettiAvatar,
+            "Halfwel" => HalfwelAvatar,
+            "Bergmann" => BergmannAvatar,
+            _ => null,
+        };
+    }
+
+    private void UpdateLocalAvatar()
+    {
+        if (!IsStarted || _roundState == null)
+        {
+            ClearLocalAvatarOverride();
+            return;
+        }
+
+        // Wait until the local rig and avatar have finished loading.
+        if (!RigData.HasPlayer || string.IsNullOrEmpty(LocalAvatar.AvatarBarcode))
+            return;
+
+        Team localTeam = _teamManager.GetLocalTeam();
+
+        // Living company members wear their company avatar; spectators and
+        // dead players wear the Alamont avatar until they revive.
+        string desired = IsLocalPlayerAlive()
+            ? GetTeamAvatarBarcode(localTeam)
+            : null;
+
+        if (string.IsNullOrEmpty(desired))
+            desired = SpectatorAvatar;
+
+        if (_appliedAvatarOverride == desired && LocalAvatar.AvatarOverride == desired)
+            return;
+
+        _appliedAvatarOverride = desired;
+        LocalAvatar.AvatarOverride = desired;
+    }
+
+    private void ClearLocalAvatarOverride()
+    {
+        if (_appliedAvatarOverride == null) return;
+
+        _appliedAvatarOverride = null;
+        LocalAvatar.AvatarOverride = null;
     }
 
     private static bool IsPlayerAlive(PlayerID player)
