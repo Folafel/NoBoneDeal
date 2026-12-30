@@ -1,3 +1,10 @@
+# Disclaimer
+im a russian guy so im trying to keep this on english but my grammar will be bad, excuse me please.
+
+also mod is ai assisted slop and i have it myself but it is cool :D
+
+
+
 # NoBoneDeal
 
 A 3-team multiplayer gamemode mod for **BONELAB** built on the [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) Gamemode SDK. It is a port of the Roblox gamemode *No Big Deal*.
