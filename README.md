@@ -34,7 +34,7 @@ Players are split into three teams — **Renetti**, **Halfwel**, and **Bergmann*
 - [MelonLoader](https://melonwiki.xyz/) installed for BONELAB
 - [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) installed in `Mods/`
 - [BoneLib](https://github.com/yowchap/BoneLib)
-- [Content](https://mod.io/g/bonelab/m/no-big-deal-pac)
+- [Content](https://mod.io/g/bonelab/m/no-big-deal-pack)
 
 
 **To build**
