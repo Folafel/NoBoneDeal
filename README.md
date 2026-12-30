@@ -204,7 +204,7 @@ Lifecycle hooks used:
 - **Lakatrazz** - [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) and its gamemode SDK
 - **Yowchap** - [BoneLib](https://github.com/yowchap/BoneLib)
 - **minecart** - [No Big Deal PACK (Fusion VC Phone Update)](https://mod.io/g/bonelab/m/no-big-deal-pack)
-- Original *No Big Deal* place from Roblox
+- Original [No Big Deal](https://www.roblox.com/games/18112334178/No-Big-Deal) place from Roblox
 
 ## License
 
