@@ -8,12 +8,16 @@ Players are split into three teams — **Renetti**, **Halfwel**, and **Bergmann*
 
 - Custom **No Bone Deal** gamemode registered in Fusion's gamemode menu
 - Three teams with unique barcodes: `NoBoneDeal.Team.Renetti`, `NoBoneDeal.Team.Halfwel`, `NoBoneDeal.Team.Bergmann`
-- Random team assignment when the gamemode starts
-- In-game settings menu to record, reload, and clear team spawn points
+- Five-round workweek (Monday-Friday) with Intermission, Negotiation, Day, and Ending phases
+- Up to 5 players per company (15 players); extra players spectate, and players can switch companies during Intermission from the **No Bone Deal > Team** menu
+- Negotiation: buy gear in the Store and plan while PvP is disabled; Day: PvP enabled with the round mission active
+- Friday is always a **Dead Drop** round; the Day timer accelerates when 60% of living players are in their own HQ after 08:00 remaining, and the round ends early if the last living company is back in its own HQ
+- Local points wallet: unspent points carry over between days, purchased gear is cleared at the end of each day
+- In-game settings menu to record, reload, and clear team spawn points and the Dead Drop location
 - Spawn points saved to `UserData/NoBoneDeal/Spawns.json`, so they survive restarts
 - Each team spawns at a random saved point for its team
 - Host creates Fusion `GamemodeMarker`s at saved positions and teleports all players to their team's spawn
-- Popup notifications when the gamemode starts/stops and when the spawn config changes
+- Popup notifications for phases, team assignment, timer acceleration, and round results
 
 ## Requirements
 
@@ -41,8 +45,16 @@ NoBoneDeal/
 └── src/
     ├── AssemblyInfo.cs         # Assembly metadata
     ├── Mod.cs                  # MelonMod entry point, registers the gamemode with Fusion
-    └── Gamemodes/
-        └── NoBoneDeal.cs       # The gamemode: teams, settings, spawn points, teleporting
+    ├── Gamemodes/
+    │   └── NoBoneDealGamemode.cs   # Gamemode: teams, phases, spawns, teleporting, win rules
+    ├── Rounds/
+    │   └── Rounds.cs               # Round phases, snapshot, missions/day helpers
+    ├── Spawning/
+    │   └── PropSpawner.cs          # Synced project / store prop spawning and cleanup
+    └── Store/
+        ├── StoreCatalog.cs         # Store items and prices
+        ├── StoreMenu.cs            # BoneMenu Store + Team pages
+        └── PointsWallet.cs         # Local wallet
 ```
 
 ## Building
@@ -80,8 +92,12 @@ If you built the project yourself, the DLL is already copied to `<BONELAB_DIR>\M
 
 1. Open the Fusion menu and select the **No Bone Deal** gamemode.
 2. Start the server / gamemode as host.
-3. Every player is assigned to one of the three teams at random.
-4. Players spawn at a random saved spawn point for their team.
+3. Every player is assigned to one of the three companies at random (up to 5 per company; extra players spectate).
+4. Each day runs **Intermission (1:00) -> Negotiation (2:30) -> Day (10:00) -> Ending (0:30)**.
+5. During **Intermission**, open **No Bone Deal > Team** to switch companies or spectate.
+6. During **Negotiation**, buy gear in **No Bone Deal > Store**; PvP is disabled.
+7. During **Day**, PvP is enabled. On Friday the project spawns at the Dead Drop location.
+8. After Friday's Ending, the workweek ends and the gamemode stops.
 
 ### Recording spawn points
 
@@ -92,6 +108,7 @@ Spawn points are configured from the gamemode settings page in the **Teams** gro
 | **Set Renetti Spawn Here** | Saves your current position as a Renetti spawn point |
 | **Set Halfwel Spawn Here** | Saves your current position as a Halfwel spawn point |
 | **Set Bergmann Spawn Here** | Saves your current position as a Bergmann spawn point |
+| **Set Dead Drop Spawn Here** | Saves your current position as the Friday Dead Drop location |
 | **Reload Spawn Config** | Re-reads `Spawns.json` from disk |
 | **Clear All Spawns** | Removes all saved spawn points and writes an empty config |
 
@@ -134,45 +151,43 @@ You can edit this file by hand; use **Reload Spawn Config** or restart the game 
 - `OnEarlyInitializeMelon()` stores the mod instance and assembly.
 - `OnInitializeMelon()` calls `GamemodeRegistration.LoadGamemodes(ModAssembly)`, which auto-discovers every class inheriting from `LabFusion.SDK.Gamemodes.Gamemode` and registers it with Fusion.
 
-### Gamemode (`src/Gamemodes/NoBoneDeal.cs`)
+### Gamemode (`src/Gamemodes/NoBoneDealGamemode.cs`)
 
 Lifecycle hooks used:
 
-- **`OnGamemodeRegistered`** – loads `Spawns.json`, registers the `TeamManager` with this gamemode, adds the three teams, and subscribes to team-change and `NetworkPlayer.OnNetworkRigCreated` events.
-- **`OnGamemodeStarted`** (host only) – when **Auto-Assign Teams** is enabled, unassigns all players and assigns them evenly at random across the three teams; shows a *"Start DEALING!"* popup.
-- **`OnGamemodeStopped`** (host) – unassigns all players and shows *"No more deals"*; then resets spawn point overrides and destroys the team markers created for the round.
-- **`OnLevelReady`** (host only) – for each team with saved positions, calls `GamemodeHelper.CreateMarkers(...)` to spawn `GamemodeMarker` objects tagged with the team barcode, then teleports every player to a random marker belonging to their team.
-- **`OnPlayerJoined`** (host only) – when a player joins mid-game and **Auto-Assign Teams** is enabled, assigns them to the team with the fewest players via `TeamManager.AssignToSmallestTeam`.
-- **`OnNetworkRigCreated`** (host only) – once a remote player's rig exists, teleports them to their team's spawn point (late joiners' rigs don't exist yet at join time).
-- **`OnPlayerAssignedToTeam`** – teleports the local player when assigned; the host also teleports remote players when their team is assigned.
-- **`CheckReadyConditions`** – the gamemode can start once at least one player is present.
+- **`OnGamemodeRegistered`** – loads `Spawns.json`, registers the `TeamManager`, adds the three companies and Dead Drop tag, and subscribes to team-change, rig-created, and player-metadata events.
+- **`OnGamemodeStarted`** – resets every client's local wallet to the starting points; the host resets match scores and, when **Auto-Assign Teams** is enabled, deals players round-robin across the three companies (max 5 each, extras spectate).
+- **`OnLevelReady`** – host creates markers for every saved team and Dead Drop position, then starts the first/next round.
+- **`OnGamemodeStopped`** – clears round/store props, unassigns teams, resets the wallet, and destroys markers.
+- **`OnUpdate`** (host) – drives the authoritative phase timer and, during Day, the HQ acceleration / early-elimination rules.
+- **`OnMetadataChanged`** (clients) – parses the host-published `RoundSnapshot` and updates UI, movement lock, rewards, and local notifications.
+- **`OnPlayerJoined` / `OnNetworkRigCreated`** (host) – assigns late joiners to the smallest company with space and teleports their rig once it exists.
+- **`OnPlayerAssignedToTeam`** – host teleports the player to their company HQ; the local player gets a notification.
+- **`CanAttack`** – blocks all PvP outside the Day phase, blocks spectators, and disables friendly fire.
 
-### Team assignment
+### Round system (`src/Rounds/Rounds.cs`)
 
-- **Auto-Assign Teams** (in the **Teams** settings group) controls whether teams are assigned automatically. Only the host's setting matters, since team changes are host-authoritative.
-- On start, players are shuffled and dealt round-robin across the three teams, so team sizes stay as even as possible.
-- Late joiners are assigned to the least-populated team; when the toggle is off they stay unassigned until the host assigns them.
+- The host keeps the authoritative `RoundSnapshot` and publishes it through `Gamemode.Metadata` under `NoBoneDeal.Round.State`; late joiners receive the current snapshot through Fusion's metadata catch-up.
+- Phases: **Intermission (1:00)** team selection -> **Negotiation (2:30)** buy/plan, PvP off -> **Day (10:00)** mission + PvP -> **Ending (0:30)** results and cleanup. After Friday (round 5) the match enters **MatchOver** and stops.
+- During Intermission, players use **No Bone Deal > Team** to request a company or spectate. Requests travel through synced player metadata (`NoBoneDeal.Team.Request`); the host validates phase, capacity, and assignment.
+- During Day, after 2:00 elapsed (08:00 remaining), if at least 60% of living assigned players are inside their own HQ radius, the rest of the timer runs at 2x speed.
+- If only one company still has living players and all of them are back inside their own HQ, the Day ends early for that company.
+- Friday spawns the project at a random `NoBoneDeal.DeadDrop` marker (falling back to a team marker if none is configured).
+- Rewards are computed locally from the synced winner: the winning company gets project profit, and living players get a survival cut. Unspent points stay in the wallet between days.
 
-### Spawning
+### Team assignment & spawning
 
-`SpawnPlayerAtTeamSpawnpoint(PlayerID)` mirrors Fusion's built-in team gamemodes:
-
-- Looks up the player's team via `TeamManager.GetPlayerTeam(player)`.
-- Maps the team to its `BoneTagReference` barcode and gets matching markers with `GamemodeMarker.FilterMarkers(tag)`.
-- Picks a random marker.
-- Teleports the local player with `LocalPlayer.TeleportToPosition(position, Vector3.forward)`.
-- On the host, teleports remote players by sending `PlayerSender.SendPlayerTeleport(player.SmallID, position)`, which makes the target client teleport its own rig.
-
-### Manual team assignment
-
-`AssignPlayerToTeam(PlayerID player, string teamName)` is available for host-side code. `teamName` accepts `"Renetti"`, `"Halfwel"`, or `"Bergmann"`. It is not exposed through any UI yet.
+- **Auto-Assign Teams** (in the **Teams** settings group) controls automatic assignment; only the host's setting matters.
+- On start, players are shuffled and dealt round-robin across three companies, capped at 5 per company. Late joiners go to the smallest company with a free slot; otherwise they spectate.
+- Only the host picks the random team marker and sends `PlayerSender.SendPlayerTeleport` to remote players; the host teleports itself locally. This avoids host/client rolling different random markers.
+- Manual team assignment remains available for host-side code through `AssignPlayerToTeam(PlayerID, string)`.
 
 ## Known limitations / ideas
 
-- Spawn points are plain world-space coordinates and therefore only make sense for the level where they were recorded.
-- Markers are created by the host only; non-host clients rely on the host to teleport them (their own `OnPlayerAssignedToTeam` call finds no local markers).
-- Manual team assignment is code-only; there is no in-game team picker.
-- No scoring/win condition is implemented yet.
+- Spawn points are plain world-space coordinates and therefore only make sense for the level where they were recorded. "Spawn room" detection uses a 12 m radius around saved team spawn points, not real geometry.
+- Spectating is simplified: unassigned players are excluded from PvP and rewards, but there is no dedicated spectator camera or movement restriction.
+- Quota, company replacement, interns, and project/stacks value are not implemented yet; points are a local placeholder for profit.
+- The "still holds original purchased gear" part of the survival cut is approximated by simply being alive at the end of Day.
 
 ## Credits
 
