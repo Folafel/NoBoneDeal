@@ -8,8 +8,9 @@ using LabFusion.Player;
 using LabFusion.Senders;
 using LabFusion.SDK.Gamemodes;
 using LabFusion.UI.Popups;
+using LabFusion.RPC;          // NetworkAssetSpawner
+using LabFusion.Marrow.Pool;  // LocalAssetSpawner
 
-using System.Text.Json;
 using Il2CppSLZ.Marrow;
 using Il2CppSLZ.Marrow.Warehouse;
 
@@ -18,11 +19,11 @@ using BoneLib;
 using MelonLoader.Utils;
 
 using UnityEngine;
-using Il2CppSLZ.Bonelab;
+using System.Text.Json;
 
-namespace NoBoneDeal.Gamemodes;
+namespace NoBoneDeal;
 
-public class NoBoneDeal : Gamemode
+public class NoBoneDealGamemode : Gamemode
 {
     public override string Title => "NoBoneDeal";
 
@@ -37,7 +38,6 @@ public class NoBoneDeal : Gamemode
     private static readonly BoneTagReference RenettiTag = new("NoBoneDeal.Team.Renetti");
     private static readonly BoneTagReference HalfwelTag = new("NoBoneDeal.Team.Halfwel");
     private static readonly BoneTagReference BergmannTag = new("NoBoneDeal.Team.Bergmann");
-    private static readonly BoneTagReference ProjectTag = new("NoBoneDeal.Item.Project");
 
     private readonly TeamManager _teamManager = new();
     public TeamManager TeamManager => _teamManager;
@@ -49,6 +49,13 @@ public class NoBoneDeal : Gamemode
 
     // Stores spawn positions per team and project barcode
     private readonly Dictionary<string, List<Vector3>> _teamSpawnPoints = new();
+
+    // Entity IDs of props spawned this round (useful because the debug button
+    // can spawn several). Only populated on the host, since callbacks fire on the requester.
+    private readonly List<ushort> _spawnedPropsEntityIds = new();
+
+    // Bumped whenever a round/scene ends so late spawn callbacks know they're obsolete.
+    private int _spawnGeneration;
 
     // --- Gamemode behaviour flags -------------------------------------------
 
@@ -62,7 +69,7 @@ public class NoBoneDeal : Gamemode
     {
         var group = base.CreateSettingsGroup();
 
-        var teamSettings = new GroupElementData("Teams");
+        var TeamSettings = new GroupElementData("Teams");
 
         // --- Existing auto-assign toggle ---
         var autoAssign = new BoolElementData()
@@ -71,7 +78,7 @@ public class NoBoneDeal : Gamemode
             Value = _autoAssignTeams,
             OnValueChanged = enabled => _autoAssignTeams = enabled,
         };
-        teamSettings.AddElement(autoAssign);
+        TeamSettings.AddElement(autoAssign);
 
         // --- NEW: Spawnpoint setting buttons ---
         var setRenetti = new FunctionElementData()
@@ -79,21 +86,21 @@ public class NoBoneDeal : Gamemode
             Title = "Set Renetti Spawn Here",
             OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Renetti"),
         };
-        teamSettings.AddElement(setRenetti);
+        TeamSettings.AddElement(setRenetti);
 
         var setHalfwel = new FunctionElementData()
         {
             Title = "Set Halfwel Spawn Here",
             OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Halfwel"),
         };
-        teamSettings.AddElement(setHalfwel);
+        TeamSettings.AddElement(setHalfwel);
 
         var setBergmann = new FunctionElementData()
         {
             Title = "Set Bergmann Spawn Here",
             OnPressed = () => SetSpawnPointForTeam("NoBoneDeal.Team.Bergmann"),
         };
-        teamSettings.AddElement(setBergmann);
+        TeamSettings.AddElement(setBergmann);
 
         var ConfigSettings = new GroupElementData("Config");
         
@@ -134,8 +141,31 @@ public class NoBoneDeal : Gamemode
         };
         ConfigSettings.AddElement(clearSpawns);
 
-        group.AddElement(teamSettings);
+        var DebugSettings = new GroupElementData("Debug");
+        
+        var SpawnProj = new FunctionElementData()
+        {
+            Title = "SpawnProject",
+            OnPressed = () =>
+            {
+                SpawnProject();
+                Notifier.Send(new Notification()
+                {
+                    Title = "Project spawned",
+                    Message = "Yep, im sure you can read :D",
+                    Type = NotificationType.INFORMATION,
+                    ShowPopup = true,
+                    PopupLength = 2f,
+                });
+            },
+        };
+        DebugSettings.AddElement(SpawnProj);
+
+
+
+        group.AddElement(TeamSettings);
         group.AddElement(ConfigSettings);
+        group.AddElement(DebugSettings);
         return group;
     }
 
@@ -202,6 +232,10 @@ public class NoBoneDeal : Gamemode
     public override void OnGamemodeStopped()
     {
         base.OnGamemodeStopped();
+        
+        // Invalidate any spawn requests still in flight.
+        _spawnGeneration++;
+        
         if (NetworkInfo.IsHost)
         {
             _teamManager.UnassignAllPlayers();
@@ -215,8 +249,10 @@ public class NoBoneDeal : Gamemode
                 Type = NotificationType.INFORMATION,
             });
         }
-
+        
+        DespawnSpawnedProjects();
         GamemodeHelper.ResetSpawnPoints(); // Clear any custom spawnpoints
+        _spawnedPropsEntityIds.Clear();
         DestroyMarkersForTeam(RenettiTag);
         DestroyMarkersForTeam(HalfwelTag);
         DestroyMarkersForTeam(BergmannTag);
@@ -245,6 +281,8 @@ public class NoBoneDeal : Gamemode
         if (!NetworkInfo.IsHost)
             return;
 
+        _spawnedPropsEntityIds.Clear(); //stale IDs shouldn't be kept across levels
+        
         // Turn saved positions into GamemodeMarkers tagged with their team and objects
         foreach (var KeyValuePair in _teamSpawnPoints)
         {
@@ -382,14 +420,73 @@ public class NoBoneDeal : Gamemode
         
         if (string.IsNullOrEmpty(barcode))
         {
-            MelonLoader.MelonLogger.Msg($"failed to spawn prop 'barcode is null' at {position}");  
+            MelonLoader.MelonLogger.Warning($"failed to spawn prop 'barcode is null' at {position}");  
+            return;
         }
 
-        // BoneLib handles loading the crate from the warehouse and placing it in the world.
-        HelperMethods.SpawnCrate(barcode, position, rotation);
+        if (rotation.x == 0f && rotation.y == 0f && rotation.z == 0f && rotation.w == 0f)
+        rotation = Quaternion.identity;
+        
+        var spawnable = LocalAssetSpawner.CreateSpawnable(barcode);
+        LocalAssetSpawner.Register(spawnable);
+        int generation = _spawnGeneration;
 
-        MelonLoader.MelonLogger.Msg($"Spawned prop '{barcode}' at {position}");
+        NetworkAssetSpawner.Spawn(new NetworkAssetSpawner.SpawnRequestInfo()
+        {
+            Spawnable = spawnable,
+            Position = position,
+            Rotation = rotation,
+            SpawnEffect = true,
+            SpawnSource = EntitySource.Player,
+            SpawnCallback = info =>
+            {
+                if (info.Entity == null)
+                {
+                    MelonLoader.MelonLogger.Warning($"Project '{barcode}' spawned without a network entity; cannot track/despawn it.");
+                    return;
+                }
+
+                // Gamemode stopped (or stopped and restarted) while this spawn was in flight.
+                if (generation != _spawnGeneration)
+                {
+                    if (NetworkInfo.HasServer)
+                    {
+                        NetworkAssetSpawner.Despawn(new NetworkAssetSpawner.DespawnRequestInfo()
+                        {
+                            EntityID = info.Entity.ID,
+                            DespawnEffect = false,
+                        });
+                    }
+                    return;
+                }
+
+                _spawnedPropsEntityIds.Add(info.Entity.ID);
+                MelonLoader.MelonLogger.Msg($"Spawned networked prop '{barcode}' as entity {info.Entity.ID} at {position}");
+            },
+        });
+
+        // Do NOT log "Spawned prop" here — Spawn() is asynchronous and returns void.
     }
+    
+    private void DespawnSpawnedProjects()
+    {
+        // During a disconnect there is no server to relay the despawn through;
+        // the session teardown removes the props anyway.
+        if (NetworkInfo.HasServer)
+        {
+            foreach (var entityId in _spawnedPropsEntityIds)
+            {
+                NetworkAssetSpawner.Despawn(new NetworkAssetSpawner.DespawnRequestInfo()
+                {
+                    EntityID = entityId,
+                    DespawnEffect = false, // true if you want the despawn sparkle
+                });
+            }
+        }
+
+        _spawnedPropsEntityIds.Clear();
+    }    
+    
     private void SpawnAllPlayersAtTeamSpawnpoints()
     {
         if (!NetworkInfo.IsHost) return;
@@ -434,8 +531,9 @@ public class NoBoneDeal : Gamemode
     {
         if(!NetworkInfo.IsHost) return;
 
-        var barcode = "minecart.NoBigDealPack.minecart.NoBigDealPack.Spawnable.Project";
-        var team = _teamManager.Teams.GetRandom();
+        string barcode = "minecart.NoBigDealPack.Spawnable.Project";
+        var team = _teamManager.GetRandomTeam();
+        
 
         BoneTagReference tag;
         if (team == _RenettiTeam)
@@ -450,8 +548,7 @@ public class NoBoneDeal : Gamemode
         if (markers.Count == 0) return;
 
         var marker = markers.GetRandom();
-        var position = marker.transform.position;
-        SpawnPropAt(barcode ,position);
+        SpawnPropAt(barcode, marker.transform.position, marker.transform.rotation);
     }
 
     
