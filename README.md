@@ -1,7 +1,7 @@
 # Disclaimer
 im a russian guy so im trying to keep this on english but my grammar will be bad, excuse me please.
 
-also mod is ai assisted slop and i have it myself but it is cool :D
+also mod is ai assisted slop and i haеe it myself but it is cool :D
 
 
 
