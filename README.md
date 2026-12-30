@@ -190,19 +190,18 @@ Lifecycle hooks used:
 - Only the host picks the random team marker and sends `PlayerSender.SendPlayerTeleport` to remote players; the host teleports itself locally. This avoids host/client rolling different random markers.
 - Manual team assignment remains available for host-side code through `AssignPlayerToTeam(PlayerID, string)`.
 
-## Known limitations / ideas
+## Known limitations
 
 - Spawn points are plain world-space coordinates and therefore only make sense for the level where they were recorded. "Spawn room" detection uses a 12 m radius around saved team spawn points, not real geometry.
-- Spectating is simplified: unassigned players are excluded from PvP and rewards, but there is no dedicated spectator camera or movement restriction.
+- Spectating is simplified: unassigned players are excluded from PvP and rewards nothing more.
 - Quota, company replacement, interns, and project/stacks value are not implemented yet; points are a local placeholder for profit.
-- The "still holds original purchased gear" part of the survival cut is approximated by simply being alive at the end of Day.
+- Bought Gear do not save at the end of the day for now.
 
 ## Credits
 
-- **R5dir** – author
 - **Lakatrazz** – [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) and its gamemode SDK
 - Original *No Big Deal* gamemode concept from Roblox
 
 ## License
 
-MIT. If you reuse code from BONELAB Fusion, follow the Lakatrazz/BONELAB-Fusion license as well.
+MIT. BlahblahBLah i do not know how to do licence stuff
