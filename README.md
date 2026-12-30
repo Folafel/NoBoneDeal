@@ -31,9 +31,11 @@ Players are split into three teams — **Renetti**, **Halfwel**, and **Bergmann*
 
 **To play**
 
-- BONELAB (Steam / PC)
 - [MelonLoader](https://melonwiki.xyz/) installed for BONELAB
 - [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) installed in `Mods/`
+- [BoneLib](https://github.com/yowchap/BoneLib)
+- [Content](https://mod.io/g/bonelab/m/no-big-deal-pac)
+
 
 **To build**
 
@@ -199,7 +201,9 @@ Lifecycle hooks used:
 
 ## Credits
 
-- **Lakatrazz** – [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) and its gamemode SDK
+- **Lakatrazz** - [BONELAB Fusion](https://github.com/Lakatrazz/BONELAB-Fusion) and its gamemode SDK
+- **Yowchap** - [BoneLib](https://github.com/yowchap/BoneLib)
+- **minecart** - [No Big Deal PACK (Fusion VC Phone Update)](https://mod.io/g/bonelab/m/no-big-deal-pack)
 - Original *No Big Deal* gamemode concept from Roblox
 
 ## License
