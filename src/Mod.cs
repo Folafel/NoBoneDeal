@@ -2,6 +2,8 @@ using System.Reflection;
 
 using LabFusion.SDK.Gamemodes;
 
+using NoBoneDeal.Store;
+
 using MelonLoader;
 
 // Register this assembly as a MelonLoader mod.
@@ -38,6 +40,7 @@ public class NoBoneDealMod : MelonMod
         // Scan this assembly for classes inheriting from LabFusion.SDK.Gamemodes.Gamemode
         // and register them with Fusion so they appear in the gamemode menu.
         GamemodeRegistration.LoadGamemodes(ModAssembly);
+        StoreMenu.Initialize();
     }
 
     public override void OnDeinitializeMelon()
